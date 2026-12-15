@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dune: Minesweeper of Arrakis</title>
+<style>
+  :root {
+    --sand-dark: #8a6a3b;
+    --sand-mid: #c9a35f;
+    --sand-light: #e8cd8f;
+    --night: #14100b;
+    --spice: #ff7b1c;
+    --spice-glow: #ffb347;
+    --ink: #f2e3c2;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: radial-gradient(ellipse at 50% 120%, #3a2410 0%, var(--night) 60%);
+    color: var(--ink);
+    font-family: 'Trebuchet MS', 'Segoe UI', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+    user-select: none;
+  }
+
+  h1 {
+    font-size: clamp(1.6rem, 5vw, 2.8rem);
+    letter-spacing: 0.35em;
+    text-transform: uppercase;
+    color: var(--sand-light);
+    text-shadow: 0 0 20px rgba(255, 123, 28, 0.4);
+    margin-bottom: 4px;
+    text-align: center;
+  }
+
+  .subtitle {
+    font-style: italic;
+    color: var(--sand-mid);
+    margin-bottom: 16px;
+    font-size: 0.9rem;
+    letter-spacing: 0.1em;
+    text-align: center;
+  }
+
+  .controls {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  button {
+    background: linear-gradient(180deg, #4a3418, #2c1f0d);
+    color: var(--sand-light);
+    border: 1px solid var(--sand-dark);
+    padding: 8px 16px;
+    font-family: inherit;
+    font-size: 0.85rem;
+    letter-spacing: 0.1em;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: all 0.15s;
+  }
+
+  button:hover { border-color: var(--spice); color: var(--spice-glow); }
+  button.active {
+    background: linear-gradient(180deg, var(--spice), #b34f0a);
+    color: #1a0e00;
+    border-color: var(--spice-glow);
+    box-shadow: 0 0 12px rgba(255,123,28,0.5);
+  }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .modes { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; justify-content: center; }
+  .modes button.on {
+    background: linear-gradient(180deg, #2e5a2e, #17331a);
+    color: #b8e8b0;
+    border-color: #6aae62;
+    box-shadow: 0 0 10px rgba(106,174,98,0.4);
+  }
+
+  .hud {
+    display: flex;
+    gap: 24px;
+    align-items: center;
+    margin-bottom: 14px;
+    font-size: 1.05rem;
+    background: rgba(0,0,0,0.35);
+    padding: 8px 20px;
+    border-radius: 6px;
+    border: 1px solid rgba(201,163,95,0.25);
+  }
+
+  .hud .label { color: var(--sand-mid); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.15em; display:block; text-align:center;}
+  .hud .value { font-variant-numeric: tabular-nums; color: var(--spice-glow); font-weight: bold; }
+
+  #face { font-size: 1.4rem; padding: 4px 10px; line-height: 1; }
+
+  #board {
+    display: grid;
+    gap: 3px;
+    padding: 10px;
+    background: linear-gradient(180deg, #241809, #1a1105);
+    border: 2px solid var(--sand-dark);
+    border-radius: 8px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.7), inset 0 0 30px rgba(0,0,0,0.5);
+  }
+
+  .cell {
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    font-weight: bold;
+    border-radius: 3px;
+    cursor: pointer;
+    background: linear-gradient(145deg, var(--sand-mid), var(--sand-dark));
+    box-shadow: inset 1px 1px 2px rgba(255,255,255,0.25), inset -1px -1px 3px rgba(0,0,0,0.4);
+    transition: transform 0.06s;
+    position: relative;
+  }
+
+  .cell:not(.revealed):hover { filter: brightness(1.12); }
+  .cell:not(.revealed):active { transform: scale(0.92); }
+
+  .cell.revealed {
+    background: #d7bd84;
+    box-shadow: inset 0 0 6px rgba(0,0,0,0.25);
+    cursor: default;
+    background-image:
+      radial-gradient(circle at 20% 30%, rgba(0,0,0,0.05) 1px, transparent 1.5px),
+      radial-gradient(circle at 70% 60%, rgba(0,0,0,0.05) 1px, transparent 1.5px),
+      linear-gradient(145deg, #dcc389, #cfb173);
+  }
+
+  /* Fog of war: covered in swirling dust until illuminated */
+  .cell.fogged {
+    background-image:
+      radial-gradient(circle at 30% 30%, rgba(160,130,80,0.55) 1.5px, transparent 2px),
+      radial-gradient(circle at 65% 55%, rgba(160,130,80,0.5) 1.5px, transparent 2px),
+      radial-gradient(circle at 50% 80%, rgba(160,130,80,0.45) 1px, transparent 1.5px),
+      linear-gradient(145deg, #b89a62, #a3854e);
+    color: rgba(60,45,20,0.35);
+    animation: drift 3s linear infinite;
+  }
+
+  @keyframes drift {
+    0%   { background-position: 0 0, 0 0, 0 0, 0 0; }
+    100% { background-position: 8px 4px, -6px 6px, 5px -4px, 0 0; }
+  }
+
+  .cell.worm { background: radial-gradient(circle, #5c3a12, #3a2408) !important; }
+  .cell.spice { background: radial-gradient(circle, #ff9d4d, #b35c12) !important; box-shadow: 0 0 14px rgba(255,140,30,0.8) !important; }
+  .cell.exploded { animation: boom 0.4s; }
+
+  @keyframes boom {
+    0% { transform: scale(1); filter: brightness(3); }
+    50% { transform: scale(1.3); }
+    100% { transform: scale(1); filter: brightness(1); }
+  }
+
+  /* Thumper signal: pulsing red danger glow on a revealed mine location */
+  .cell.sig::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    border-radius: 3px;
+    box-shadow: 0 0 0 2px #c22, 0 0 12px 3px rgba(200,30,30,0.7);
+    animation: sigpulse 1s ease-in-out infinite;
+  }
+
+  @keyframes sigpulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+
+  .cell.flagged::after {
+    content: "🌵";
+    font-size: 17px;
+    filter: drop-shadow(0 0 3px rgba(0,0,0,0.5));
+  }
+
+  .cell svg { width: 24px; height: 24px; }
+
+  .n1 { color: #1c5e8a; } .n2 { color: #1e7a2e; } .n3 { color: #b03030; }
+  .n4 { color: #5a2e8a; } .n5 { color: #8a5a10; } .n6 { color: #0e7a7a; }
+  .n7 { color: #333; } .n8 { color: #777; }
+
+  #overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(10, 6, 2, 0.88);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 20px;
+    z-index: 10;
+    animation: fadein 0.6s;
+  }
+
+  @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+
+  #overlay h2 { font-size: 2.2rem; letter-spacing: 0.2em; margin-bottom: 12px; text-transform: uppercase; }
+  #overlay.lose h2 { color: var(--spice); text-shadow: 0 0 30px var(--spice); }
+  #overlay.win h2 { color: var(--spice-glow); text-shadow: 0 0 30px var(--spice-glow); }
+  #overlay p { color: var(--sand-mid); font-style: italic; max-width: 480px; margin-bottom: 24px; line-height: 1.6; }
+
+  .worm-move { animation: burrow 2.5s ease-in-out infinite; font-size: 3rem; margin-bottom: 16px; }
+  @keyframes burrow {
+    0%, 100% { transform: translateY(0) rotate(-5deg); }
+    50% { transform: translateY(-14px) rotate(5deg); }
+  }
+
+  .legend {
+    margin-top: 14px;
+    font-size: 0.78rem;
+    color: var(--sand-mid);
+    display: flex;
+    gap: 18px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  @media (max-width: 520px) {
+    .cell { width: 26px; height: 26px; font-size: 15px; }
+    .cell svg { width: 19px; height: 19px; }
+  }
+</style>
+</head>
+<body>
+
+<h1>Dune</h1>
+<p class="subtitle">"The sleeper must awaken... the mines must be found." — Minesweeper of Arrakis</p>
+
+<div class="controls">
+  <button id="btn-easy">Fremen Camp (9×9)</button>
+  <button id="btn-medium" class="active">Duke's Court (16×16)</button>
+  <button id="btn-hard">Guild Nexus (24×16)</button>
+  <button id="btn-face" title="New Game">☀ Restart ☀</button>
+</div>
+
+<div class="modes">
+  <button id="btn-thumper-mode" title="Enable the thumper hint button">🥁 Thumper: OFF</button>
+  <button id="btn-thump" disabled>THUMP!</button>
+  <button id="btn-fog" title="Sandstorm hides numbers until adjacent tiles are revealed">🌫️ Sandstorm: OFF</button>
+</div>
+
+<div class="hud">
+  <div><span class="label">🌵 Cactus Marks</span><span class="value" id="mine-count">40</span></div>
+  <button id="face">🙂</button>
+  <div><span class="label">Sand Clock</span><span class="value" id="timer">000</span></div>
+  <div><span class="label">🥁 Thumps</span><span class="value" id="thump-count">0</span></div>
+</div>
+
+<div id="board"></div>
+
+<div class="legend">
+  <span>🖱️ Click: dig sand</span>
+  <span>🖱️ Right-click or long-press: plant cactus marker</span>
+  <span>🔢 Click a number: dig its neighbors when the cacti match</span>
+  <span>🪱 Worm = mine</span>
+  <span>✨ Spice = mine</span>
+  <span>🥁 Thump: reveals a hidden mine (10s cooldown)</span>
+</div>
+
+<div id="overlay">
+  <div class="worm-move" id="overlay-icon">🪱</div>
+  <h2 id="overlay-title"></h2>
+  <p id="overlay-text"></p>
+  <button onclick="hideOverlay(); newGame(currentDiff)">Dig Again</button>
+</div>
+
+<script>
+// ---------- SVG mine art ----------
+const WORM_SVG = `<svg viewBox="0 0 24 24"><path d="M3 20 Q6 14 10 16 Q14 18 15 13 Q16 8 20 9 Q23 10 22 6" stroke="#7a4a1a" stroke-width="4.5" fill="none" stroke-linecap="round"/><circle cx="21" cy="6.5" r="2.6" fill="#93581f"/><circle cx="20.2" cy="5.8" r="0.7" fill="#1a0e00"/><circle cx="21.8" cy="5.8" r="0.7" fill="#1a0e00"/></svg>`;
+
+const SPICE_SVG = `<svg viewBox="0 0 24 24"><ellipse cx="12" cy="18" rx="9" ry="4" fill="#e07018"/><ellipse cx="12" cy="16.5" rx="6.5" ry="2.8" fill="#ff9d3c"/><circle cx="9" cy="14" r="1.2" fill="#ffd28a"/><circle cx="14" cy="13" r="1" fill="#ffd28a"/><circle cx="11.5" cy="11.5" r="0.8" fill="#ffe6b8"/></svg>`;
+
+// ---------- Difficulty presets ----------
+const DIFFS = {
+  easy:   { w: 9,  h: 9,  mines: 12 },
+  medium: { w: 16, h: 16, mines: 40 },
+  hard:   { w: 24, h: 16, mines: 75 }
+};
+
+let currentDiff = 'medium';
+let grid = [], W, H, MINES;
+let started, gameOver, revealedCount, flagCount;
+let timerInt = null, seconds = 0;
+
+// ---------- Optional modes (toggle at runtime) ----------
+let fogOn = false;        // Sandstorm: numbers hidden until an adjacent tile is revealed
+let thumperOn = false;    // Thumper mode: enables hint button
+let thumpsUsed = 0;
+let thumpCooldown = 0;
+let cooldownInt = null;
+const THUMP_COOLDOWN_SECS = 10;
+
+const boardEl = document.getElementById('board');
+const mineCountEl = document.getElementById('mine-count');
+const timerEl = document.getElementById('timer');
+const faceEl = document.getElementById('face');
+const overlay = document.getElementById('overlay');
+const thumpBtn = document.getElementById('btn-thump');
+const thumpCountEl = document.getElementById('thump-count');
+const fogBtn = document.getElementById('btn-fog');
+const thumperModeBtn = document.getElementById('btn-thumper-mode');
+
+// ---------- Setup ----------
+function newGame(diff) {
+  currentDiff = diff;
+  ({ w: W, h: H, mines: MINES } = DIFFS[diff]);
+  started = gameOver = false;
+  revealedCount = flagCount = seconds = thumpsUsed = 0;
+  stopCooldown();
+  clearInterval(timerInt); timerInt = null;
+  timerEl.textContent = '000';
+  mineCountEl.textContent = MINES;
+  thumpCountEl.textContent = '0';
+  faceEl.textContent = '🙂';
+  hideOverlay();
+
+  document.querySelectorAll('.controls button').forEach(b => b.classList.remove('active'));
+  const map = { easy: 'btn-easy', medium: 'btn-medium', hard: 'btn-hard' };
+  document.getElementById(map[diff]).classList.add('active');
+
+  grid = [];
+  boardEl.style.gridTemplateColumns = `repeat(${W}, auto)`;
+  boardEl.innerHTML = '';
+
+  for (let y = 0; y < H; y++) {
+    grid[y] = [];
+    for (let x = 0; x < W; x++) {
+      const cell = {
+        x, y, mine: false, type: 'worm', revealed: false, flagged: false,
+        count: 0, signaled: false, el: null
+      };
+      const el = document.createElement('div');
+      el.className = 'cell';
+      let pressT = null, longPressed = false;
+      el.addEventListener('click', () => {
+        // A long-press already planted a cactus; swallow the click that follows it
+        if (longPressed) { longPressed = false; return; }
+        if (cell.revealed) chord(cell); else dig(cell);
+      });
+      el.addEventListener('contextmenu', e => { e.preventDefault(); toggleFlag(cell); });
+      el.addEventListener('touchstart', () => {
+        longPressed = false;
+        pressT = setTimeout(() => { pressT = null; longPressed = true; toggleFlag(cell); }, 450);
+      }, { passive: true });
+      el.addEventListener('touchmove', () => { clearTimeout(pressT); pressT = null; }, { passive: true });
+      el.addEventListener('touchend', e => {
+        if (pressT) { clearTimeout(pressT); pressT = null; }  // short tap: let the click dig
+        else if (longPressed) e.preventDefault();             // long press: block the click
+      }, { passive: false });
+      cell.el = el;
+      grid[y][x] = cell;
+      boardEl.appendChild(el);
+    }
+  }
+}
+
+function neighbors(cell) {
+  const out = [];
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const nx = cell.x + dx, ny = cell.y + dy;
+      if (nx >= 0 && nx < W && ny >= 0 && ny < H) out.push(grid[ny][nx]);
+    }
+  return out;
+}
+
+function plantMines(safe) {
+  const safeSet = new Set([safe, ...neighbors(safe)].map(c => c.y * W + c.x));
+  let placed = 0;
+  while (placed < MINES) {
+    const c = grid[Math.floor(Math.random() * H)][Math.floor(Math.random() * W)];
+    if (c.mine || safeSet.has(c.y * W + c.x)) continue;
+    c.mine = true;
+    c.type = Math.random() < 0.5 ? 'worm' : 'spice';
+    placed++;
+  }
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++)
+      grid[y][x].count = neighbors(grid[y][x]).filter(n => n.mine).length;
+}
+
+// ---------- Fog of war rendering ----------
+function isIlluminated(cell) {
+  // A revealed number is only readable if a neighboring tile is also revealed
+  return neighbors(cell).some(n => n.revealed);
+}
+
+function renderCell(cell) {
+  if (!cell.revealed || cell.count === 0) return;
+  const showNumber = !fogOn || isIlluminated(cell);
+  if (showNumber) {
+    cell.el.classList.remove('fogged');
+    cell.el.textContent = cell.count;
+    cell.el.classList.add('n' + cell.count);
+  } else {
+    cell.el.classList.add('fogged');
+    cell.el.textContent = '·';
+    cell.el.className = cell.el.className.replace(/\bn\d\b/g, '').trim();
+  }
+}
+
+function refreshFog() {
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++)
+      if (grid[y][x].revealed) renderCell(grid[y][x]);
+}
+
+// ---------- Core logic ----------
+function dig(cell) {
+  if (gameOver || cell.flagged || cell.revealed) return;
+
+  if (!started) {
+    started = true;
+    plantMines(cell);
+    timerInt = setInterval(() => {
+      seconds = Math.min(999, seconds + 1);
+      timerEl.textContent = String(seconds).padStart(3, '0');
+    }, 1000);
+  }
+
+  if (cell.mine) return lose(cell);
+
+  floodReveal(cell);
+  checkWin();
+}
+
+// Chording: click a revealed number whose cactus marks match its count to dig all other neighbors
+function chord(cell) {
+  if (gameOver || !cell.revealed || cell.count === 0) return;
+  const around = neighbors(cell);
+  if (around.filter(n => n.flagged).length !== cell.count) return;
+  const toDig = around.filter(n => !n.flagged && !n.revealed);
+  const mine = toDig.find(n => n.mine);
+  if (mine) return lose(mine);
+  toDig.forEach(n => floodReveal(n));
+  checkWin();
+}
+
+function floodReveal(cell) {
+  const stack = [cell];
+  while (stack.length) {
+    const c = stack.pop();
+    if (c.revealed || c.flagged) continue;
+    c.revealed = true;
+    revealedCount++;
+    c.el.classList.add('revealed');
+    if (c.count > 0) {
+      renderCell(c);
+    } else {
+      neighbors(c).forEach(n => { if (!n.mine && !n.revealed) stack.push(n); });
+    }
+  }
+  // Fog: newly illuminated tiles may now show their numbers
+  if (fogOn) refreshFog();
+}
+
+function toggleFlag(cell) {
+  if (gameOver || cell.revealed) return;
+  cell.flagged = !cell.flagged;
+  cell.el.classList.toggle('flagged', cell.flagged);
+  flagCount += cell.flagged ? 1 : -1;
+  mineCountEl.textContent = MINES - flagCount;
+}
+
+function checkWin() {
+  if (revealedCount !== W * H - MINES) return;
+  gameOver = true;
+  clearInterval(timerInt);
+  stopCooldown();
+  faceEl.textContent = '😎';
+  grid.flat().forEach(c => { if (c.mine && !c.flagged) c.el.classList.add('flagged'); });
+  mineCountEl.textContent = '0';
+  showOverlay(true);
+}
+
+function lose(hitCell) {
+  gameOver = true;
+  clearInterval(timerInt);
+  stopCooldown();
+  faceEl.textContent = '💀';
+  grid.flat().forEach(c => {
+    if (c.mine) {
+      c.el.classList.remove('sig', 'fogged');
+      c.el.innerHTML = c.type === 'worm' ? WORM_SVG : SPICE_SVG;
+      c.el.classList.add('revealed', c.type);
+    } else if (c.flagged) {
+      c.el.innerHTML = '❌';
+      c.el.classList.add('revealed');
+    }
+  });
+  hitCell.el.classList.add('exploded');
+  showOverlay(false);
+}
+
+// ---------- Thumper hint ----------
+function useThumper() {
+  if (!thumperOn || gameOver || thumpCooldown > 0) return;
+
+  const hiddenMines = grid.flat().filter(c => c.mine && !c.revealed && !c.signaled);
+  if (hiddenMines.length === 0) return;
+
+  const target = hiddenMines[Math.floor(Math.random() * hiddenMines.length)];
+  target.signaled = true;
+  target.el.classList.add('sig');
+  thumpsUsed++;
+  thumpCountEl.textContent = thumpsUsed;
+
+  // Start cooldown
+  thumpCooldown = THUMP_COOLDOWN_SECS;
+  thumpBtn.disabled = true;
+  thumpBtn.textContent = `THUMP… ${thumpCooldown}`;
+  cooldownInt = setInterval(() => {
+    thumpCooldown--;
+    if (thumpCooldown <= 0) {
+      stopCooldown();
+    } else {
+      thumpBtn.textContent = `THUMP… ${thumpCooldown}`;
+    }
+  }, 1000);
+}
+
+function stopCooldown() {
+  clearInterval(cooldownInt);
+  cooldownInt = null;
+  thumpCooldown = 0;
+  if (thumperOn && !gameOver) {
+    thumpBtn.disabled = false;
+    thumpBtn.textContent = 'THUMP!';
+  }
+}
+
+// ---------- Mode toggles (work mid-game) ----------
+thumperModeBtn.addEventListener('click', () => {
+  thumperOn = !thumperOn;
+  thumperModeBtn.textContent = `🥁 Thumper: ${thumperOn ? 'ON' : 'OFF'}`;
+  thumperModeBtn.classList.toggle('on', thumperOn);
+  thumpBtn.disabled = !thumperOn || thumpCooldown > 0 || gameOver;
+});
+
+fogBtn.addEventListener('click', () => {
+  fogOn = !fogOn;
+  fogBtn.textContent = `🌫️ Sandstorm: ${fogOn ? 'ON' : 'OFF'}`;
+  fogBtn.classList.toggle('on', fogOn);
+  if (started && !gameOver) refreshFog();
+});
+
+thumpBtn.addEventListener('click', useThumper);
+
+// ---------- Overlays ----------
+function showOverlay(won) {
+  overlay.style.display = 'flex';
+  overlay.className = won ? 'win' : 'lose';
+  document.getElementById('overlay-icon').textContent = won ? '🌵' : '🪱';
+  document.getElementById('overlay-title').textContent = won ? 'You Survived Arrakis' : 'Shai-Hulud Rises';
+  const hint = thumpsUsed === 0
+    ? 'No thumps used. A true Fremen.'
+    : `${thumpsUsed} thump${thumpsUsed === 1 ? '' : 's'} used.`;
+  document.getElementById('overlay-text').textContent = won
+    ? `"He who controls the spice controls the universe." Cleared in ${seconds} seconds. ${hint} The Fremen sing your name.`
+    : '"The worm comes for those who walk in fear... and those who step wrong." The sands claim another harvester.';
+}
+
+function hideOverlay() { overlay.style.display = 'none'; }
+
+// ---------- Wire up controls ----------
+document.getElementById('btn-easy').onclick = () => newGame('easy');
+document.getElementById('btn-medium').onclick = () => newGame('medium');
+document.getElementById('btn-hard').onclick = () => newGame('hard');
+document.getElementById('btn-face').onclick = () => newGame(currentDiff);
+
+newGame('medium');
+</script>
+</body>
+</html>
